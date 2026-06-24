@@ -1,3 +1,39 @@
+### 2026-06-24 17:20 — `main`
+
+Extended the calorie module into a clearer health-tracking surface. Calorie entries now support optional times, are visually grouped by time, and display labeled macro chips so calories, protein, carbs, and fat are readable at a glance. AI meal entry now reuses the same dictation hook as AI task analysis, and a new kg-only weight tracker adds one-entry-per-day logging, latest-vs-previous delta, and a recent-entry trend graph inside `/calories`.
+
+---
+
+### 2026-06-24 17:05 — `main`
+
+Fixed a 400 from OpenAI on the new parse-meals endpoint. The meal macros/quantity were declared `.nullable().optional()`, but OpenAI strict structured-output mode requires every property to appear in the schema's `required` list — optional fields are rejected. Changed them to nullable-but-required (model returns null when unknown), matching the parse-tasks pattern. The nock-based tests had masked this since they never validate the outgoing schema against OpenAI's rules, so added a regression test that walks the actual json_schema sent to OpenAI and asserts every object property is required. Backend suite now 151 green.
+
+---
+
+### 2026-06-24 16:35 — `main`
+
+Committed pre-existing working-tree WIP that had been parked during the calorie-intake epic: a Week View redesign and mobile-density polish. `WeekViewPage.tsx` is largely rewritten with per-item-type theming (task/habit/grocery/meal/workout), inline completion via a mutation, and week navigation; `TaskCard.tsx`, `SmartReminders.tsx`, and `index.css` carry supporting layout/density tweaks, and the week-view e2e spec was updated to match. Unrelated to the epic — verified the frontend build is green before committing.
+
+---
+
+### 2026-06-24 16:20 — `issue-49-ai-meal-entry`
+
+Added AI-assisted meal entry as a parallel pipeline to parse-tasks, built test-first. `POST /api/ai/parse-meals` takes free text and/or a photo (5MB guard, same multimodal vision path as parse-tasks) and returns nutrition-estimated meals via a Zod schema (`name`, `calories`, optional macros, optional `quantity`); it reuses `Openai.callStructured` and the existing `Credits.estimateReserve/reserve/settle/refundReserve` flow unchanged, billed under the `parse-meals` endpoint, with no silent fallback on AI failure. 5 new jest cases cover the happy path, photo multimodal forwarding, the no-input 400, the upstream-failure refund, and the settle-with-correct-endpoint case — backend suite is 150 tests green. On the frontend, added `aiService.parseMeals` + a `ParsedMeal` type, and a new `MealAnalyzer` component (text + photo input, review cards with calories/macros, confirm writes each accepted meal via the #48 `useCalorieEntries` create mutation) reachable from an "Add with AI" button on `/calories`. Frontend build is green.
+
+---
+
+### 2026-06-24 15:05 — `issue-48-calorie-entries`
+
+Built the calorie log as its own concern, separate from tasks. Added a `calorie_entries` table (indexed on user_id+date), thin Zod-validated CRUD routes (`GET/POST /api/calories`, `PATCH`/`DELETE /:id`) built test-first with 14 new jest cases covering validation, ownership (404/403), and macro-optional behavior, plus a `caloriesService` + `useCalorieEntries` React Query hook and a new `/calories` page with inline add/edit/delete and daily calorie/macro totals. The route and nav item are gated on the `calorieIntake` setting from #47 — both stay hidden until the user flips the toggle. Backend suite (145 tests) and the frontend build are green.
+
+---
+
+### 2026-06-24 14:10 — `issue-47-persisted-settings`
+
+Made user settings persist server-side instead of living only in local React state. Added a single-row-per-user `user_settings` table with one JSONB column, thin Zod-validated GET/PATCH routes, a `settingsService` + `useSettings` React Query hook with optimistic updates, and wired the Settings page's toggles through it. Added the new Calorie Intake feature toggle (default off) as the future gate for the calorie module; Calendar Sync was left untouched since it has its own backend flow. Backend tests (131) and the frontend build are green.
+
+---
+
 ### 2026-06-24 13:26 — `main`
 
 Shipped task location support across the full stack. Users can now assign, edit, and clear an optional location for tasks from the creation form, edit modal, and timeline dashboard card. These location updates are bidirectionally synchronized with Google Calendar events. Database schema changes have been pushed to remote Supabase, and the full backend and Playwright E2E test suites are green.
