@@ -1,3 +1,27 @@
+### 2026-06-28 11:00 — `issue-38-collapse-openai-invocation-seam`
+
+Rescoped issue #38 around the seam that already existed in `openai.ts`, then moved the remaining single-call AI billing orchestration into that module. The parse-tasks and query-tasks routes now call billable OpenAI helpers instead of each hand-rolling reserve, call, refund, and settle behavior. Query-tasks also stops returning a fake fallback answer on OpenAI failure and now surfaces an explicit error contract like the parser route.
+
+---
+
+### 2026-06-27 21:37 — `issue-53-week-view-calendar-events`
+
+Fixed issue #53 by making Week View include imported Google Calendar events alongside the existing task and habit rows. The page now runs the same per-day calendar queries as Dashboard, merges events into the weekly agenda with a Calendar type chip, and supports the existing calendar completion toggle path. Added a Playwright regression that stubs the calendar API and asserts a calendar-integrated event appears on the correct weekly date.
+
+---
+
+### 2026-06-27 18:37 — `issue-56-drag-google-calendar-events`
+
+Implemented issue #56 so imported Google Calendar events can participate in timeline drag scheduling. The frontend now exposes timed Google events as draggable blocks and calls a new server-keyed schedule update route; the backend patches Google Calendar, preserves event duration, and refreshes the local external event row from the provider response. Added a focused backend regression test plus a runnable Playwright verification script for checking the draggable calendar-event handle, and hardened a flaky location-card e2e selector that was blocking the full suite.
+
+---
+
+### 2026-06-27 15:55 — `issue-58-pwa-mobile-layout-fit`
+
+Fixed the narrow PWA/mobile layout bug from issue #58. The authenticated shell now prevents page content from widening the viewport, reserves bottom space above the fixed mobile nav, and switches crowded phone-width bottom navigation to accessible icon-only controls. Week View also gets explicit shrink guards so its inline grids no longer force horizontal overflow on small screens.
+
+---
+
 ### 2026-06-25 15:59 — `main`
 
 Fixed a production login-page smoke-test blocker discovered while retesting issue #52 on mobile. Settings are now fetched only after a user is authenticated, and unauthenticated 401 responses no longer force a reload loop before login. This lets the deployed app reach the authenticated calorie/meal-entry flow normally for the post-deploy retest.
