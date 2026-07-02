@@ -1,3 +1,21 @@
+### 2026-07-02 10:09 — `main`
+
+Built a marketing landing page (`public/landing.html`) that mirrors the app's own design language rather than inventing a separate brand — same dark navy/cyan gradient palette, Space Grotesk type, and glass cards. Product screenshots are real captures from the demo account (seeded with realistic tasks, habits, a workout session, calorie entries, and weight logs) rather than mockups, covering Today, AI Add Item, Week View, Calories, and Workouts. Verified desktop and mobile full-page renders section by section before committing; no app code changed.
+
+---
+
+### 2026-07-02 09:20 — `main`
+
+Finished the remaining Ready backlog work from issues #51, #98, #103, #104, and #106, then followed up by making the manual credit contact flow real inside Token Manager. The app now has workout tracking, domain-based Add Item tabs, monthly credit subscriptions with clearer credit messaging, post-signup onboarding with sample data, and an admin inbox for in-app subscription/top-up requests. Backend tests, frontend build, focused Playwright checks, and the required Supabase migrations were run before committing.
+
+---
+
+### 2026-07-02 09:20 — `main`
+
+Captured the LLM data access research from issue #99 in an ADR so the AI control plane has a concrete transport direction. The recommendation keeps HealthyFlow's internal assistant on a shared capability layer while leaving room for an external MCP interface with explicit write safety. This gives the next AI-control-plane slice enough architecture to start without another research pass.
+
+---
+
 ### 2026-07-01 14:23 — `main`
 
 Finished issue #54 by renaming the date-based Dashboard surface to Today throughout the app and test language. The root route still opens the daily schedule, habits, rollover, and Anytime backlog, but the navigation and page component now match that purpose. The broader Home/Overview dashboard remains framed as future product work under the updated issue title.
