@@ -1,3 +1,42 @@
+### 2026-07-26 17:10 — `claude/product-launch-planning-fa4388`
+
+Closed out Workstream B's verification by standing up a full local Supabase stack rather than waiting on production access. Starting it applied the waitlist migration in sequence with the other 32, proving it composes; the backend then ran against it and the whole loop passed 27 of 27 assertions over real HTTP — join, idempotent re-join, admin listing and invite issuance, invite redemption that leaves the public slot counter untouched, invite reuse refused, public signup claiming exactly one slot, and a closed gate returning 403 without creating a user. All three LoginPage states were then driven in the browser against that live backend: the waitlist form wrote a real row tagged `source=login-page`, the open state showed "3 spots left", and an invite link opened the signup form even with zero slots, completing to a registered row and a redeemed invite. The stack was torn down and `.env` restored. Only the production migration remains, and that is the owner's to run.
+
+---
+
+### 2026-07-26 16:15 — `claude/product-launch-planning-fa4388`
+
+Verified Workstream B's schema against a real Postgres 17 rather than leaving it on trust. The migration applies cleanly, and both concurrency guarantees hold under genuine contention: 20 simultaneous claims against a single slot granted exactly one, 50 against ten granted exactly ten, and fifteen simultaneous redemptions of one invite returned a row exactly once. Every check constraint fires as intended — negative slot counts, bogus statuses, duplicate emails, and a second settings row are all rejected — and the cascade rules behave (deleting a waitlist row removes its invites; deleting a redeeming user leaves the invite with a null redeemer). The container was disposable and has been removed. What remains unverified is the HTTP loop against real Supabase, which needs the migration applied to production — an owner action.
+
+---
+
+### 2026-07-26 15:40 — `claude/product-launch-planning-fa4388`
+
+Finished Workstream E: the landing page's images were ~1.9 MB of 2880px-wide JPEGs on a page whose ad traffic will be mostly mobile. All six are now served as WebP through `<picture>`, with 800w/1400w variants and accurate `sizes` for the 520px media columns, and JPEG kept as the fallback. A desktop visit at DPR 2 now pulls roughly 200 KB of imagery and a phone roughly 110 KB. The mobile screenshot is natively 780px, so it deliberately has no resized variants — generating them produced upscales larger than the original. Verified in the browser: every loaded image resolves to WebP, and the showcase correctly selects the 1400w candidate.
+
+---
+
+### 2026-07-26 15:05 — `claude/product-launch-planning-fa4388`
+
+Landed Workstreams D and F: the landing page now tells the committed day thesis instead of a generic AI story. The hero leads with "Your whole day, in one place", the three steps became say-it / it-lands-on-the-day / tomorrow-picks-it-up so rollover is a headline rather than a subclause, and AI is reframed as the fastest way in rather than the identity. Pricing replaces the $1 Launch Plan with a $9 Founding Member card anchored against $19, and the feature grid was run through the day-razor — Health, Planning, and Analytics out; Rollover, Training, and Week view in. Also fixed the relative `og:image` that would have left every shared ad link without a preview, and added the missing Twitter card tags. `MARKETING.md` carries a superseding note for the old $1/$2 model.
+
+---
+
+### 2026-07-26 14:20 — `claude/product-launch-planning-fa4388`
+
+Built Workstream B: waitlist-centred access control. Registration is now closed by default with two doors — a single-use invite bound to a waitlist row, and a capped public opening that starts at 10 slots — and the slot claim is a Postgres function so two concurrent signups cannot both take the last one. Adds the `waitlist`/`invites`/`signup_access` schema, a `Waitlist` deep module, public join and signup-status endpoints, admin management routes, a three-state LoginPage, an admin WaitlistPanel, and a landing-page waitlist form with availability-aware CTAs. The full backend suite passes at 387 tests across 53 suites. **The migration has not been applied to Supabase** — until it is, `signup-status` errors and the UI fails closed (Create account hidden, login unaffected), which is why both `onboarding` e2e specs currently fail.
+
+---
+
+### 2026-07-26 12:55 — `claude/product-launch-planning-fa4388`
+
+Landed Workstream A of the launch plan: the marketing page now serves at `/` and the React app moved to `/app` behind a router basename, so incoming ad traffic no longer hits a login form. Every path the app previously owned redirects to its `/app` equivalent, and the PWA manifest, service worker app shell, and backend push-notification targets moved with it — the service worker would otherwise have cached the landing page as its offline app shell. The Playwright suite's 79 navigations and 26 URL assertions were migrated, the production build is green, and the funnel was verified end to end in the browser. The suite was also made port-configurable, because specs hard-coded `localhost:3001` and a worktree run would silently test whichever checkout owned that port. Measured against a baseline built from the merge base, the suite went 14→15 failures with every differing spec failing on both branches in isolation: pre-existing flake, no regressions from the move.
+
+---
+
+### 2026-07-26 12:30 — `claude/product-launch-planning-fa4388`
+
+Brainstormed and committed the launch-prep design ahead of driving paid ad traffic at the product. The session surfaced that the marketing page is currently orphaned — `netlify.toml` serves the login form at the root and `landing.html` is only reachable via a footer link — so the design leads with moving the landing page to `/` and the app to `/app`. It also specifies waitlist-centred access control (individual invites plus a capped public opening starting at 10 slots), a landing rewrite around the committed day thesis, and $9/mo launch pricing for the first 100. Design only; no implementation yet, and the next step is turning it into GitHub issues on Project 1.
 ### 2026-07-26 16:42 — `codex/147-closure-fixes`
 
 Closed the two remaining Today review findings for Phase 1: informational Daily Signals now open a fresh, bounded Talk session with a more useful next-step prompt, and a failed binary Habit counts as addressed without being misreported as completed. Today focus, progress, week load, and Daily Signals now share that distinction while historical failures remain misses; repeated chat migration, one-request DaySummary, responsive visual, frontend, and all 380 backend checks are green.
