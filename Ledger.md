@@ -8,6 +8,30 @@ The derivation moved into `src/utils/reminderCandidates.ts` unchanged so it coul
 
 ---
 
+### 2026-08-17 15:20 — `main`
+
+A Calendar the user never connected no longer makes Capacity partial. Until now any account without Google Calendar could only ever be told "at most 4h 3m unallocated" — never "3h 40m usable time left" — because `complete` requires an empty `reasonCodes` array and `calendar_not_connected` was pushed unconditionally. That is the default state of every new account, so the product's most distinctive claim was hedged for exactly the people meeting it for the first time.
+
+The distinction the contract already drew is the one that matters. `calendar_not_connected` and `calendar_unavailable` were separate codes because they describe different things: the first is a choice, the second a failure. A Calendar that was never connected is outside the system's world, no different from an obligation the user never wrote down anywhere — treating it as missing data would imply Capacity should always be partial, since something unrecorded always exists. A connected Calendar that could not be read is a genuine unknown, and there Capacity should still refuse to sound certain. Only the second remains a reason.
+
+With no producer left, `calendar_not_connected` was removed from `CapacityReasonCodeSchema` rather than left as an emittable-by-nobody enum member — the same debt shape already documented for `grocery` and `meal`. Reason codes are computed per request and never stored, so nothing can hold a stale one. `calendar.status` still reports `not_connected`, which is the honest place to offer "connect your Calendar for a more accurate number" as a prompt rather than a hedge. Two Talk prompt strings that told the agent to expect the code were rewritten, and a Talk fixture describing a now-impossible state was moved to `calendar_unavailable` so it still covers the case it was written for.
+
+Verified: 724 backend tests across 77 suites with no failures, 93 frontend tests, both typechecks — the backend one now covering `tests/` as well — and a production build. CONTEXT.md and FEATURES.md corrected from twelve reason codes to eleven in the same change.
+
+---
+
+### 2026-08-17 15:12 — `main`
+
+The backend suite is fully green for the first time in this stretch: 724 tests across 77 suites, no failures. The suite that had been failing all along was `day-summary.test.ts`, and the cause was not what had been claimed repeatedly in these entries.
+
+It was diagnosed as two copies of zod 4.4.3 producing nominally distinct inferred types, on the strength of TypeScript's "Two different types with this name exist" elaboration. That was wrong, and testing it settled the matter in seconds: moving `backend/node_modules/zod` aside left the failure byte-for-byte identical. The duplicate install is real — `backend/` has its own `package-lock.json`, so it is a separate install root by design — but it was never the problem. The actual error was in the message all along, one line further down: the test's item fixture was missing `projectId` and `project`, both added to `DaySummaryItemSchema` as required nullable fields by `287e8a2`. With them absent the only source was `...overrides`, typed `Partial<DaySummaryItem>`, so `projectId` arrived as `string | null | undefined` against a required `string | null`. Adding the two fields fixed it.
+
+The more useful finding is why it hid for weeks. `backend/tsconfig.json` sets `include: ["src/**/*"]`, correctly, because `src` is what ships — so `npm run typecheck` never looked at `tests/` and reported success while a test file could not compile. Checking is not the same job as building. `tsconfig.typecheck.json` now extends the build config and adds `tests/**/*`, and `npm run typecheck` uses it while the build keeps the narrower one. It was clean on the first run across both directories, and it was verified to actually bite by deleting `projectId: null` again and confirming the typecheck fails rather than staying silent until jest runs.
+
+This unblocks the `calendar_not_connected` change, which was deliberately held back: it alters capacity semantics and three of the assertions covering it live in the suite that could not run.
+
+---
+
 ### 2026-08-17 14:39 — `main`
 
 Cleared the browser console of the same pollution the backend log had. All six `console.log` calls in `src/` are gone; `console.error` and `console.warn` on real failure paths were left alone.
