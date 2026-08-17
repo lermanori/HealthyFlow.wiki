@@ -1,3 +1,25 @@
+### 2026-08-17 15:03 — `fix/bound-smart-reminders-query`
+
+Bounded the reminder query that the previous entry filed rather than fixed. `SmartReminders` polled `GET /api/tasks` with no date every sixty seconds per open tab, pulling every Item the account had ever created — 105 rows on a real account, growing forever. It now calls a new `GET /api/tasks/reminders`, which returns only the rows a reminder could actually be raised from: timed, not completed, dated today or earlier, and — the part that does the bounding — past-dated only until the notification has been recorded. Age is never a cutoff, so the issue #20 case of a never-notified item left behind on an earlier day still fires, however old it is. The payload dropped to the six fields the surface reads.
+
+The two tempting alternatives both change behaviour and were rejected. Reusing the day summary for the today-scoped half would pull in virtual habit instances and rollover rows that `getTasksByUserId` never returned, firing reminders that are silent today; a date-range window would drop exactly the old never-notified overdue items the overdue branch exists for. The filter is instead the client's own predicate pushed into SQL, with `not.is.true` rather than `eq.false` because both columns were added by migration and older rows can hold NULL, which the client reads through `Boolean()` as "not yet".
+
+The derivation moved into `src/utils/reminderCandidates.ts` unchanged so it could be tested directly. Writing those tests surfaced a pre-existing limitation, left alone and now documented by a test: the elapsed check compares clock times only and ignores the date, so yesterday's 14:00 item stays quiet until 14:30 today rather than being overdue the moment the day rolls over. Verified with 13 new frontend tests, 8 filter tests driven through the real query builder, 6 route tests against the real Express app, both typechecks, a production build, and an inspection of the PostgREST URL supabase-js actually generates. `tests/day-summary.test.ts` still fails to compile on a zod type clash; confirmed pre-existing by reproducing it on a clean tree.
+
+---
+
+### 2026-08-17 14:39 — `main`
+
+Cleared the browser console of the same pollution the backend log had. All six `console.log` calls in `src/` are gone; `console.error` and `console.warn` on real failure paths were left alone.
+
+Three of the six were in `taskService.getTasks`, which logged its arguments, then its entire response, then filtered every returned task looking for rolled-over ones purely so it could log those too. Since `SmartReminders` calls it unfiltered every sixty seconds, that was an unnecessary pass over the account's whole history, once a minute, to print something nobody reads. The function is now two lines.
+
+Two others turned out to be the only reason their surrounding code existed. `App.tsx` registered a `visibilitychange` listener whose handler did nothing but log, so the listener and its effect went with it and `useEffect` is no longer imported there. `PWAInstallPrompt` branched on the install outcome only to log the accepted case; the outcome is still awaited, because the promise must settle before the prompt is cleared, but the branch is gone and a comment now records that the outcome is deliberately not acted on.
+
+Also verified while looking: `SmartReminders` fetches the entire task history on a sixty-second interval, which is where the `count: 105` in the log comes from. It cannot simply be scoped to today — the overdue branch matches `scheduledDate <= todayStr` on purpose, and narrowing the query would silently stop overdue reminders for past-dated tasks, which is the behaviour issue #20 added. Filed separately rather than fixed in a cleanup commit. Verified with typecheck, lint at zero errors, 80 frontend tests and a production build.
+
+---
+
 ### 2026-08-17 14:19 — `main`
 
 Stopped the task list drowning the backend log. `GET /api/tasks` logged its entire response body at debug level, so every load of Today printed every Item on the account — full objects, hundreds of lines, ending in Node's "... 5 more items" truncation. It buried everything around it, including the Google Calendar failures added an hour earlier specifically so that failure could be diagnosed. `getTasksByUserId` did a smaller version of the same thing, one line per row of an unbounded query.
