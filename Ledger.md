@@ -1,3 +1,93 @@
+### 2026-08-17 13:30 — `main`
+
+Turned Capacity on by default, which makes the day contract's most distinctive read visible instead of hidden. `planningWindow` defaulted to `null`, and Capacity cannot be computed without a window, so every new account saw no Capacity at all until it found a Settings toggle it had no reason to look for — the one number no competitor can produce was invisible to everyone who had not already gone looking.
+
+The default value was not invented. The Settings toggle has always enabled 08:00–18:00 with 15-minute buffers, so that literal became `DEFAULT_PLANNING_WINDOW` in the settings schema and the toggle now imports it, meaning re-enabling Capacity restores exactly the window a new account starts with and the two cannot drift. Settings are a JSONB blob and the default is applied at parse time, so accounts stored without a window pick it up with no migration.
+
+The tension worth recording: Capacity's whole design is a refusal to guess, and a default window is an assumption the user never made. It survives scrutiny because the panel already renders the window it computed against — "08:00–18:00 window · 2h 15m known load · 15m buffers" — so the basis of the number is on screen and editable rather than hidden. Clearing the window in Settings still returns Capacity to `unavailable` with `planning_window_missing`. Two settings tests asserting the old null default were updated to assert the new one, and FEATURES.md and CONTEXT.md were corrected in the same change, since both had just been rewritten to document the null behaviour. Verified with both typechecks, 673 backend tests, 80 frontend tests, and a production build.
+
+---
+
+### 2026-08-16 17:59 — `fix/env-resolution-across-worktrees`
+
+Made a fresh worktree inherit configuration instead of failing on its first database call. `.env` is gitignored, so it never travels to a new checkout, and the old loader resolved it relative to the worktree — where nothing exists. The Supabase client is built at module scope from `process.env.SUPABASE_URL!`, so undefined credentials produced a client that looked fine and then failed every request inside undici with `TypeError: fetch failed`, naming neither the missing variable nor configuration as the cause.
+
+The loader now resolves candidates in precedence order: `HEALTHYFLOW_ENV_FILE`, this checkout's `backend/.env` then `.env`, and finally the same two in the **main** checkout. A worktree can always find the main checkout because its `.git` is a file pointing into the main repository, so `git rev-parse --git-common-dir` resolves there and its parent is the main working tree. No symlink, no per-worktree setup step. `db/client.ts` no longer runs its own `dotenv.config` against a different path than the entrypoint's — both now go through the shared resolver, so the two can never disagree about which file is authoritative. A startup guard names any missing variable and lists the files actually loaded, which is safe because `tests/setup.ts` already injects dummy Supabase credentials for the 47 suites that import the client.
+
+Proven rather than assumed: a throwaway worktree created with no `.env` of its own resolved the main checkout's file and saw both Supabase variables. The backend suite is unchanged at 673 passing with the one pre-existing zod failure, and the backend typechecks.
+
+Two corrections worth recording. The reported `fetch failed` was first diagnosed as missing variables; that was wrong — they are present in the root `.env`, on lines with a leading space that a `^SUPABASE_URL=` grep silently missed while dotenv trims it happily. An attempt to test Supabase reachability from the agent sandbox then failed against every host including GitHub, so it proved nothing about the real network. The recurring worktree failure this change fixes is real and separate; the cause of that particular main-checkout failure remains unidentified.
+
+---
+
+### 2026-08-16 17:33 — `feat/hide-work-surface`
+
+Made the launch surface cut: Work now sits behind `VITE_WORK_ENABLED`, opt-in like every other release flag, so production hides Projects, Focus blocks and Work sessions while Today and Talk stay the only things in the mobile dock. Nothing is deleted and the server is untouched — Work keeps computing into every day and Talk's work-planning workflow keeps running. The flag governs reachability only.
+
+The interesting part was where to apply it. Today reads Focus blocks from two independent places, the timeline rows and the attention strip, so gating each render site would have left the next one free to reintroduce them. Instead the flag is applied once to the fetched day in `applyWorkVisibility`: the Work slice becomes `not_scheduled` with no blocks and `focus_block` references are filtered out of the daily plan. Both are states the day contract already models, so nothing downstream learns a new shape. Every optimistic cache write on the day transforms already-filtered data and none touch the Work slice, so the gate holds. The Project selector on Add is hidden too, since filing a Task into a Project the user cannot open is a dead end.
+
+Documentation was updated in the same change rather than after it, because the docs had just been corrected to say Work was live and unflagged and would otherwise have been false within the hour. CONTEXT.md now also distinguishes a user setting from a release flag — Work has no user toggle and is simultaneously behind a release flag, which are different mechanisms that were easy to conflate. Verified with both typechecks, 80 frontend tests including new assertions covering all five gates, and a production build.
+
+---
+
+### 2026-08-16 17:20 — `main`
+
+Committed the Phase 6 Talk work that had been sitting uncommitted in the working tree since 2026-08-04, at the owner's request, so that the documentation branch could merge into a clean tree. The work separates a Talk workflow from a Talk stage: ADR-0009 amends ADR-0008 after the Phase 6 tracer showed the Phase 5 shape — one agent carrying every workflow's instructions and a single combined tool allowlist — already failing at two workflows' worth of contracts, with a captured regression trace of `validate_daily_plan` being called three times in a row. Stages are now either deterministic application activities or bounded agent activities scoped to only the instructions, tools and output contract that stage needs, and the application owns every transition rather than the model.
+
+New modules carry the workflow definitions and a store with both an in-memory and a Supabase implementation, behind migration `20260804120000_phase_6_generic_talk_workflows.sql`, which generalises the Phase 5 tables to the closed set of eight workflows. CONTEXT.md gains the Talk workflow and Talk stage vocabulary along with an explicit note that a workflow, a stage and a capability are three different things.
+
+Verification before committing: both typechecks pass, and the backend suite is 673 passing across 74 suites with one failure. That failure, `tests/day-summary.test.ts`, is **pre-existing and unrelated** — it reproduces identically against clean Phase-5 code in a separate worktree. Its cause is two copies of zod 4.4.3 installed at the repo root and under `backend/`, which makes `z.infer` produce two nominally distinct `DaySummaryItem` types under jest's module resolution while the backend typecheck itself passes. Filed rather than fixed here.
+
+---
+
+### 2026-08-16 16:08 — `worktree-ios-launch-mission`
+
+Reconciled MARKETING.md with the code without rewriting the strategy, which is still blocked on the iOS launch decision. The margin trap the document has warned about since July turns out to be closed, but not the way it proposed: purchases grant fixed packs (`TOP_UP_PRICE_USD = 5` → `TOP_UP_CREDITS = 250`) rather than running through `APP_TOKENS_PER_USD`, which survives untouched and meters cost only. The real sell rate is 50 credits per dollar, so the 500/$1 and 250/$1 figures written into P0.1 never shipped and are now explicitly marked do-not-implement. The onboarding-credit item is likewise already shipped exactly as specified, and the custom-domain and privacy/ToS items are done.
+
+The document's structural problem was that every payment and channel item assumed web checkout and web signup, with no mention anywhere of iOS, TestFlight or StoreKit. Two banners now bound that: one recording what is verified in code, one marking §4's payment items and §5's channel plan superseded pending #201. P0.3 additionally records the concrete consequence — every purchase CTA is gated behind `!isNativeApp`, so a TestFlight user who exhausts credits currently has no path to more on any surface — and notes that the iOS variant of the paid-path smoke test can be proven for free in the StoreKit sandbox.
+
+A stale founding-member offer in §3 quoting "$1/mo, 500 AI credits" was struck rather than rewritten, since the figures are wrong but the offer's shape is a positioning decision still in flight. §1, §2, §6 and §7 were left alone as judgment and market research rather than claims about this codebase. The documentation audit is now complete across every file the repo map treats as a source of truth.
+
+---
+
+### 2026-08-16 15:54 — `worktree-ios-launch-mission`
+
+Rewrote CONTEXT.md's opening description, the one edit held back from the earlier passes because it encodes a point of view rather than correcting a fact. The old paragraph introduced HealthyFlow as a tracker where users capture tasks, habits, groceries, meals and workouts and then schedule, complete and roll them over — a description that contradicted the same file two sections later, since grocery and meal have no surface, and that described the codebase as it stood before Work, Capacity, attention and the daily plan existed.
+
+The replacement names the three ideas the day contract is actually built on: what the user plans, what they record, and how much usable capacity is left. It states that plan and actual are distinguished structurally rather than by convention, keeps carry-forward, and makes the refusal to guess an explicit property of the contract rather than an omission. Rollover, item types and every other term below are unchanged.
+
+---
+
+### 2026-08-16 15:47 — `worktree-ios-launch-mission`
+
+Closed out the documentation audit by covering the files the repo map does not list as sources of truth. Most held up: `docs/local-database.md` is accurate down to its `major_version = 17` and container name, `docs/analytics/` still honours its own invariant that only `posthogProvider.ts` imports `posthog-js`, and `docs/archive/README.md` already warns that the v1 PRD reads as false if taken as current — which is the framing the rest of the repo needed.
+
+`docs/daily-signals.md` described Daily Signals throughout as though it were shipped, never mentioning that the whole surface sits behind `VITE_DAILY_SIGNALS_ENABLED` and is off for every production user; it now says so up front. Its instructions for adding a signal also pointed at `daily-context.ts`, which only re-exports `DailySignalTypeSchema` — edits there would have done nothing, so the path now points at `daily-context-schema.ts` where it is actually defined.
+
+The two review directories carried dated findings with no statement that they are dated. `docs/ux-review/` gained a README explaining that it is a point-in-time review from 18 July 2026, and naming two High findings verified as since fixed — the health-route redirect that `ModuleGate`'s loading branch now handles, and the Add page module gating that `useSettings` now resolves — while being explicit that the remaining findings are unverified rather than unfixed. `docs/fixes/redesign-v2-review/` gained the same warning.
+
+---
+
+### 2026-08-16 15:34 — `worktree-ios-launch-mission`
+
+Second pass over the documentation, covering everything the repo map calls a source of truth that the first pass had not reached. README.md claimed `LEDGER.md` is appended on every commit by `.githooks/post-commit`; the hook is explicitly a no-op and says so in its own comment, so the ledger is hand-written and the README now says that. README-DEPLOYMENT.md was largely original scaffold text: it advised upgrading SQLite to Postgres, listed a `DATABASE_URL` nothing reads, instructed editing a hardcoded `API_BASE_URL` constant that is actually `VITE_API_URL`, and published `demo@healthyflow.com` / `demo123` as working login credentials. All corrected, with the untested Render and Heroku options marked as such and the fail-closed signup gate added to troubleshooting.
+
+`docs/ios.md` is added to the repo map in CLAUDE.md as authoritative for anything native — it was a genuine source of truth that the map did not list. Its claim of an iOS 17 minimum, repeated in MISSION.md, is now qualified in both places against the project file's actual disagreement.
+
+Two dead-code findings came out of verifying rather than trusting the docs, both filed separately rather than fixed here. `initDatabase()` is commented out at `backend/src/index.ts:132`, but `backend/src/db/database.ts` opens `healthyflow.db` at import time, so every boot still creates a SQLite file nothing reads — and `sqlite3` remains a dependency of both package manifests. Separately, all credit purchase CTAs in Settings are gated behind `!isNativeApp`, so the iOS app currently offers no path to more credits at all; that is correct given no StoreKit exists, but it is a launch constraint worth stating plainly.
+
+---
+
+### 2026-08-16 15:19 — `worktree-ios-launch-mission`
+
+Audited the root documentation against the source and corrected what the code contradicted. CONTEXT.md carried a live definition of BYOK — a client-side key-passing pattern with zero references anywhere in `src/` and flatly denied by CLAUDE.md — which is now deleted and replaced by a Server-keyed entry that retires the term. The same doc had no vocabulary at all for the day contract's most distinctive concepts, so Daily Plan reference, Capacity, Planning window, Transition buffer, Focus (attention), Next obligation and Module read status are now defined, along with an explicit disambiguation between Focus (attention) and a Work Focus block, which had been sharing a word and nothing else.
+
+FEATURES.md claimed the product was PWA-only and that no Projects view existed; both were false. It now documents the Capacitor iOS app on TestFlight with its widget, native Apple and Google sign-in and server-controlled version gate, carries a Work section, lists Work in the navigation table, and records that the mobile dock holds only Today and Talk. Public signup slots were corrected from a claimed default of 0 to the schema's 10, and the file now states that `planningWindow` defaults to null, so the Capacity panel does not render for a new account at all. CLAUDE.md gained iOS in the stack and `day-summary-schema.ts` in its deep-modules list.
+
+Verifying rather than trusting the docs turned up a genuine defect on the side: the iOS app target declares `IPHONEOS_DEPLOYMENT_TARGET` as 15.0 in one build configuration and 17.0 in the other while the widget is 17.0 in both, so Debug and Release can build against different OS floors. MISSION.md's claim of "iOS 17" does not match the project file. That is filed separately and deliberately left unfixed here. One framing edit — CONTEXT.md's opening description of the product — was identified and held back pending a separate decision.
+
+---
+
 ### 2026-08-04 15:38 — `codex/phase-5-talk-runtime`
 
 Today now identifies a Project-linked Task with its Project badge instead of the generic category, making the relationship between a canonical Task and its separate Focus block visible without merging their records. The canonical day response carries the Project id, name, and color for scheduled, completed, and carried-forward Tasks, with the category retained as the fallback for unassigned Tasks. Verification passed the production build, both typechecks, and 41 focused backend tests.
