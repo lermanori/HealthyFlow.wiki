@@ -1,3 +1,333 @@
+### 2026-08-25 15:23 — `feat/guest-mode`
+
+Audited the Cloud sync handoff and closed the gaps that made it unsafe to ship: stale device rows no longer overwrite newer server data, a successful exchange no longer retriggers itself, hosted Health deletions travel as tombstones, Workout exercise edits move their parent, and foreign record ids are refused. The owner has applied the two Supabase migrations; both typechecks, 223 frontend tests, 808 backend tests and the production build are green, with simulator verification now in progress.
+
+---
+
+### 2026-08-25 — `feat/guest-mode`
+
+Logging out of a registered account did not close its day: the next launch
+reopened it with no token and no password, labelled *Guest*, because
+`adoptLocalDayOwner` had only an id and invented the rest. Fixed in three steps —
+the document now records whether its owner is a Guest and only a Guest's day
+opens without a session; the login and stranded-day screens say whose day the
+device is holding instead of offering a guest session on top of it or permanent
+erasure as the only exit; and there is now one document per person rather than
+one per device, which is what made every identity change a collision.
+
+Nothing is deleted on logout, deliberately: a free registered account has no
+server copy and no export, so "delete" would be destruction with no recourse. All
+five verification commands are green (223 frontend, 803 backend). **The move onto
+per-owner filenames has never run on a real device** — it is written to read back
+before it removes anything, but that ordering is the whole safety argument and it
+is untested outside the memory driver.
+
+---
+
+### 2026-08-25 — `feat/guest-mode`
+
+Cloud delta sync is built, closing the gap the last three sessions were mitigating:
+a subscriber's changes now travel to the server and back through one `POST
+/api/sync`, with a single `mergeRows` in `backend/src/sync-contracts.ts` running on
+both sides and `adopt.ts` folded onto it so the rule exists once. Executing the
+plan turned up three things it had not anticipated — health is stored
+client-shaped on the device and relationally on the server, no health table had
+`deleted_at`, and four tables carry unique constraints on natural keys that two
+devices will collide on — so the work also includes a translation layer beside the
+existing `*ToClient` twins and a `SYNC_IDENTITY` table that both the merge and the
+`ON CONFLICT` read.
+
+**Two migrations are written and unapplied, and nothing syncs until they are.**
+All five verification commands are green (203 frontend, 803 backend), but nothing
+has run against a real database or a real phone — which in this codebase has not
+been sufficient. The lapsed-subscription deletion job is deliberately not built
+and must not be forgotten; only the freeze exists, and it is just the subscription
+gate refusing the exchange.
+
+---
+
+### 2026-08-23 17:30 — `feat/guest-mode`
+
+The owner reported Items they had completed and deleted coming back. Not rollover,
+and not the display: **nothing uploads.** Local is the source and the server is
+never updated from it, so every sign-in re-downloaded the server's older copy and
+reverted whatever had been done on the device since.
+
+Behind it sat a worse one, unshipped. `adoptAccountDay` concatenated the two days
+on the claim that ids "come from two generators and cannot collide" — true the
+first time a Guest signs in, false every time after, because by then the device
+holds the account's own rows. Choosing "Keep both" a second time would have
+duplicated the entire account, 109 rows in this case. The adopt tests all used
+disjoint ids, so none of them could catch it.
+
+The merge is now a union by id with the more recently changed row winning, which
+both stops the duplication and preserves what was done on the device. The sign-in
+screen also tells the truth when the device already holds that same account: it is
+not two days meeting, it is the same day plus whatever has happened here since, and
+discarding costs exactly that.
+
+None of this replaces the real fix, which is an upload. Recorded in `HANDOFF.md` as
+the gap that keeps producing bugs.
+
+---
+
+### 2026-08-23 17:15 — `feat/guest-mode`
+
+Signing in on a real iPhone downloaded the account's day — 110 Items, 48 Calorie
+entries, 4 Workout sessions — wrote it, reported success, and made the document
+permanently unreadable. `LocalTaskRowSchema` required `updated_at`, which is
+device bookkeeping the server's `tasks` table does not have, so 106 of 110 rows
+failed the schema on the way back in. The day was never lost; it simply could not
+be read.
+
+Three fixes, and the middle one is the real one. `updated_at` is optional, and the
+export fills it from `created_at` rather than inventing a time. **`replaceLocalDay`
+now validates before writing** — a write that succeeds and can never be read back
+destroys access to a day while reporting that it saved one, which is the worst
+failure available and exactly what happened. And the sign-in and claim screens no
+longer report a local failure as "check your connection": an error without an HTTP
+response is not automatically the network, and saying so sent the owner to fix the
+wrong thing twice.
+
+The owner's real document is the regression test's source: it now loads, and the
+day builds with exact Capacity.
+
+---
+
+### 2026-08-23 17:05 — `feat/guest-mode`
+
+The owner tried the real sequence — start as a Guest, sign in to an existing
+account, close, reopen — and could not sign in again, with the wrong day showing.
+The cause was a call site, not a rule. `rememberSessionUser` was written in exactly
+one place, inside `applyVerifiedSession`, so it ran on verify and nowhere else.
+Signing in changed the token, the day and the day's owner, and left the *previous*
+identity cached. Reopening with the server unreachable then trusted that cache and
+came back as the old Guest, holding a day owned by the new account — and every
+attempt to sign in hit the same owner mismatch, which is why it refused.
+
+Fixed in the funnel rather than at the sites: `adoptUser` now records the identity
+it takes on and forgets it when there is none, so no path can miss it. The boot
+path also stops preferring the cache: the document names its own owner and is the
+thing about to be read, so it decides who the app opens as, and a cached identity
+is only the fallback. A test walks the exact sequence.
+
+---
+
+### 2026-08-23 16:30 — `feat/guest-mode`
+
+The owner's rule, and it is better than the fix it replaced: **a day on the device
+means never show a login screen.** The earlier fix covered one route into that
+screen — an unreachable server with a cached identity. But the screen itself is
+the trap: the only thing a Guest can do there is start again, and starting again
+mints an identity that cannot read the day sitting under it. Every route in was
+dangerous, not just the one that happened.
+
+So the document now names its own owner. A session token is how the *server* knows
+who someone is; the day is already on the device and says whose it is, which is
+enough to open it with no token, no cached identity and no network. Proved by
+planting a day, wiping the entire web-view storage, and launching: the app opened
+the day, computed Capacity and fired the overdue reminder, with nothing to
+authenticate against.
+
+`localDayExists` is gone, superseded by `readLocalDayOwner` — asking *whether*
+there is a day was never as useful as asking *whose*.
+
+---
+
+### 2026-08-23 15:40 — `feat/guest-mode`
+
+A Guest on the simulator came back to "Could not load this daily plan" and lost
+their day. The cause was mine, in two parts. `AuthContext` cleared the session on
+**any** verify failure, including an unreachable server — so a Guest who opened
+the app offline was signed out, and starting again minted a new identity while the
+document on the device still belonged to the old one. Every read then hit the
+owner guard, which was correct and had no way out: the screen said Retry, and
+retrying could never work.
+
+Both are fixed. Only an *answer* ends a session now — no response at all means the
+app opens as the identity the server last confirmed, which is what "never require
+a network" has to mean when the day is on the device. And a stranded document is
+recognised by name, so the app offers to start fresh with the loss stated instead
+of a wall. Verified by recovering the actual stranded simulator.
+
+A third, smaller thing fell out: the carry-forward test froze its dates while
+`completeLocalTask` stamps the real clock, so it passed on the day it was written
+and failed two days later. It measures the rule now, not the calendar.
+
+---
+
+### 2026-08-21 17:40 — `feat/guest-mode`
+
+Pieces 2 and 3 are built. **Health is on the device:** the Local day now holds
+Calorie entries, Weight entries, Workout sessions and plans, and Achievements, the
+four day sources answer from the document instead of throwing, and the four health
+services route to the device. That closes the contradiction ADR-0011 recorded and
+`TARGET.md` named — nothing is withheld from someone without an account.
+`generatePlan` stays hosted, because it is an AI call and `TARGET.md` exempts AI
+from the offline refusal explicitly.
+
+**Sign in from a Guest session works too.** It runs in two halves so the choice is
+honest: the first authenticates and reads the account's archive without writing
+anything, the second is the only step that touches the device. The person weighs
+real counts on both sides and picks Keep both or Discard. A union cannot conflict
+on identity — every id comes from one of two generators — but it can leave someone
+with two of the same habit, which the copy says rather than hides.
+
+Health records are stored client-shaped while Items stay server-shaped, because
+each side stores whatever shape its consumers already speak. Two more rules moved
+into `*-contracts.ts` so the device runs the server's code rather than a copy:
+`summarizeAchievement` and the five workout row mappers. Verified: both
+typechecks, 749 backend tests, 153 frontend tests, production build, and both
+surfaces confirmed on a simulator. One gap left — the login screen has no
+download, so signing in there still reads a hosted day.
+
+---
+
+### 2026-08-21 17:15 — `feat/guest-mode`
+
+Claim is built. A Guest can become an account holder by email, Google or Apple
+from **Create an account** in the menu — the slot Logout occupies for everyone
+else, and which was empty for a Guest because a Guest cannot log out. The server
+side is one guarded `UPDATE` on the row the caller already holds, with
+`.is('email', null)` making "you must still be a Guest" atomic rather than
+check-then-act. It takes no signup slot, grants no credits and seeds no
+onboarding, and all three are asserted rather than assumed, because every
+account-creating path did them before ADR-0012.
+
+Planning caught something the spec had asserted without checking: the local day
+was keyed on `isGuestSession`, which is `email === null`, so the instant Claim set
+an email the day would have flipped to the server and looked erased. The device
+now records which account it holds a day for; Claim never touches it, because
+Claim never changes the `userId`. Verified: both typechecks, 749 backend tests,
+126 frontend tests, production build, and the menu and screen confirmed on a
+simulator. Nobody has submitted the form — it writes a real account to the live
+database.
+
+---
+
+### 2026-08-21 17:10 — `feat/guest-mode`
+
+Designed Claim — a Guest becoming an account holder — and specced it at
+`docs/history/specs/2026-08-21-claim-by-signup-design.md`. The design itself is
+small: one guarded `UPDATE` on the row the Guest already holds, so the `userId`
+never changes and the Local day is still keyed correctly the instant it commits.
+Nothing moves, which means no failure can leave a day half-moved.
+
+Designing it settled four product decisions, three of which reverse something
+already written down, now recorded in **ADR-0012**: local is the source for
+everyone rather than only for Guests; entry is open, so Claim takes no signup slot
+and meets no waitlist; the waitlist quota moves to Cloud as a founders' discount;
+and credits and Cloud are separate products, so "founding" stops being a credit
+cohort. Claim grants no credits — where the $1 goes is a growth lever that should
+not be settled by accident, and until it lands anyone who claims has the whole day
+and no AI.
+
+`TARGET.md`, `CONTEXT.md` and `HANDOFF.md` are updated to match. `CONTEXT.md`
+gains a **Claim / Sign in** collision, because both take a Guest to an account and
+they are opposites. The work ahead is three pieces: Claim, then Health on the
+device, then Sign in — which cannot start until Health is local, since the
+download has nowhere to put it.
+
+---
+
+### 2026-08-21 16:05 — `feat/guest-mode`
+
+Guest mode is verified end to end. On a simulator, against this branch's backend
+with the guest migration applied, *Start without an account* creates the session,
+a Task and a Habit with logged progress are written to the device, and the day is
+still there after killing and reopening the app. That was the one claim nothing in
+the repo could make: the 27 Local-day tests all run through the in-memory driver,
+so `@capacitor/filesystem` had never actually been exercised.
+
+Getting there was three false starts, none of them the guest code: the migration
+had never been pushed, `VITE_API_URL` comes from `.env.production` regardless of
+`.env` so the app kept asking production for a route only this branch has, and
+`supabase db push` was timing out because a connected VPN owned the default route
+and carried only HTTPS. Two questions closed as a side effect — loopback is exempt
+from App Transport Security, so no dev-only ATS exception is needed, and a stale
+`cap copy` renders a blank screen with no error at all. All of it is in
+`HANDOFF.md` so the next person loses none of the same hours.
+
+---
+
+### 2026-08-21 15:05 — `feat/guest-mode`
+
+Tapping *Start without an account* on the simulator failed, and the screen blamed
+the network. Both halves were wrong. The real cause is that `POST /auth/guest`
+lives only on this branch while production runs `main`, so the app 404s — nothing
+to do with connectivity, and nothing wrong with the guest code. The message was
+mine: it caught the error, threw it away, and printed a guessed diagnosis, which
+is the silent fallback `CLAUDE.md` forbids. It now reports what actually came
+back, and a duplicate toast from `AuthContext` is gone so one failure produces one
+message. Confirmed on the simulator: the screen now reads "This build is pointed
+at a server that cannot start a guest session yet."
+
+---
+
+### 2026-08-21 14:35 — `feat/guest-mode`
+
+Verified guest mode on an actual simulator rather than only in Node: the iOS app
+builds with the Filesystem plugin, launches, and shows *Start without an account*
+with its disclosure. Tapping it was deliberately not done — the bundle points at
+the production backend, so a test tap would have created a real Guest row. Two
+fixes came out of the review pass: both sides now identify a virtual Habit
+instance through the same `parseHabitInstanceId` rather than a looser local
+regex, and a Guest no longer round-trips to Google Calendar every time they add a
+timed Task, since they have connected no Calendar and zero is the true answer.
+
+---
+
+### 2026-08-21 14:15 — `feat/guest-mode`
+
+Guest mode works on iPhone. Someone installs the app, taps *Start without an
+account*, and gets a real day — Items, both backlogs, Habits with progress and
+outcomes, rollover, Capacity, attention and settings — written to one JSON
+document on the device and never to the server. Getting there took three shared
+rules out of server modules and into the browser-safe core (`composeDayTaskRows`,
+`isCarryForwardRow`, and the Habit outcome rules in a new `habit-contracts.ts`),
+so the two sides run one copy of each rather than two that can drift; the backend
+suite proves the extraction changed nothing. `onDevice(local, hosted)` in
+`api.ts` picks a side per call, keyed on the identity — a Guest is an account
+with no email — so every page above that line is untouched. ADR-0011 records the
+store decision and `docs/architecture/the-day-on-two-sides.md` explains the shape.
+
+The honest gap: Health is not on the device, so a Guest's Nutrition, Weight,
+Training and Progress report `disabled`. That contradicts `TARGET.md`, which
+calls them core rather than optional, and it has to be answered before the
+listing claims guest mode gives you the whole day. The iOS build was not run —
+the Filesystem plugin synced cleanly but nothing here can prove it round-trips on
+a device. Both are written down in ADR-0011 and `HANDOFF.md`.
+
+---
+
+### 2026-08-21 11:59 — `feat/guest-mode`
+
+The Guest session renewal is no longer inert. `GET /auth/verify` had been
+re-issuing a Guest's token on every open since ADR-0010, and the client had been
+throwing it away — so what shipped was a fixed 365-day fuse from account creation
+rather than the sliding year the ADR describes. The re-issued token is now part
+of a typed contract (`backend/src/auth-contracts.ts`) instead of an undocumented
+extra field, and `src/lib/session.ts` owns every read and write of the token, so
+the storage behind it can move to the Keychain without touching callers. Along
+the way, eleven backend tests that had been reaching the live database through
+incomplete dependency fixtures were made hermetic; the suite is 737 green.
+
+---
+
+### 2026-08-21 09:19 — `feat/guest-mode`
+
+Extracted the browser-safe day composition core behind the existing nine-source dependency seam, leaving `day-summary.ts` as the Supabase-backed adapter while preserving its public interface and validation order. Direct core coverage and the Vite/Chromium startup guard now prove that device code can import the shared assembly without pulling server-only modules; both typechecks, 737 backend tests, 93 frontend tests, and the production build are green. This completes the behavior-preserving extraction; the device-local store and its adapter remain the next step.
+
+---
+
+### 2026-08-20 16:53 — `feat/guest-mode`
+
+Added `POST /auth/guest`: a Guest is a `users` row with no email, holding identity and a credit balance and nothing else. It grants signup credits through the existing path, skips the signup access gate and public slots because a Guest is not a signup, keeps its own signup-shaped rate limit so guest starts and real signups cannot lock each other out, and refuses to create anything in E2E test mode. Scope was cut mid-session once free users' day data was ruled off the server: the Claim path and the signed-out entry into the app were removed rather than shipped, and onboarding seeding was dropped from the guest path because it writes user settings, which are day data.
+
+The one real decision is recorded in ADR-0010. A Guest has no email and no password, so the session token is the only key to their row; expiring it would strand the row silently, which is the failure this project refuses. Guest sessions are therefore issued for a year and re-signed on every verified open, sliding forward for anyone who opens the app at least once a year, while an account with a password goes back to seven days. The residual risk is device storage — durable in the Capacitor shell, evictable within a week in an iOS browser — so whatever ships the entry point has to say so before a Guest starts and say so again if a session cannot be restored. Verified with 11 new endpoint tests, 741 backend tests, 93 frontend tests, both typechecks and a production build.
+
+---
+
 ### 2026-08-20 15:41 — `docs/rebuild-source-of-truth`
 
 Resolved four contradictions between the freshly written documents and the v1 the launch path actually ships. Choosing Path A — ship the account-required online app to reach the App Store, with guest mode pulled forward as the one piece of the target that goes in v1 — collapsed most of yesterday's guest design: because `demo-session` already mints a normal `{ userId }` JWT and credits, day summary and every AI route are keyed on `userId`, a Guest is simply a user row with no email. No guest token type, no device-keyed ledger, and no claim migration, since signing up becomes an in-place update of a row that already holds the data.
