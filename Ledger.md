@@ -1,3 +1,205 @@
+### 2026-09-19 09:47 — `issue-308-device-id`
+
+People now shows the device each account was last used on, and how many accounts
+share it, so a pile of Guests that are really one person reinstalling reads as one
+device and can be marked test together. The iPhone keeps a random ID in the
+Keychain as a this-device-only item — verified on the iOS 26 simulator to survive
+deleting and reinstalling the app — and it travels with auth requests only; the
+server records it on Guest start, sign-in, Claim and every verified open. ADR-0027
+keeps it out of every grant; App Privacy's Device ID answer must become "linked".
+
+---
+
+### 2026-09-19 09:23 — `issue-307-guards-panel`
+
+Admin now has a Guards panel listing every guard with the limit the server
+enforces — served from the same constants, entry rate limits included (moved to
+one shared module) — and today's UTC state: spend against the $25 ceiling,
+refusals by guard, accounts near the daily cap, and Guests without the network
+grant. Refusals are now recorded in their own `ai_refusals` table, so they never
+count as charges or toward caps. This closes the Admin rework (#291); every
+slice's migration must be applied before the backend deploys.
+
+---
+
+### 2026-09-19 09:17 — `issue-306-ledger-view`
+
+The Ledger replaces the Activity Log: each row says what happened in plain words
+(AI call, refund, free grant, admin change), in signed actions with the balance
+after, the recorded cost (or "unknown"), and the administrator behind an admin
+change; rows in the pre-ADR-0016 credit unit are marked. It filters by kind and
+by person and pages instead of stopping at 100. The filters were checked against
+a real PostgREST. The retired overview endpoint now 404s, so an old iOS build's
+Token Manager shows its own load error instead of misreading a new shape.
+
+---
+
+### 2026-09-19 09:09 — `issue-305-spend-view`
+
+Spend replaces Usage Totals: for today, this week and this month (UTC, weeks from
+their own Monday), one database aggregate (`admin_spend_summary`) reports
+recorded OpenAI cost, AI calls with unknown cost, actions charged by class,
+refunded attempts, free actions granted and admin balance changes kept apart
+from spending, with a monthly figure to reconcile against the OpenAI bill. Test
+accounts are excluded unless asked. Verified on a throwaway Postgres past the
+1,000-row limit; the migration must precede the deploy.
+
+---
+
+### 2026-09-19 09:02 — `issue-303-lists-past-1000`
+
+Admin's user reads now stay complete past the API's 1,000-row response limit:
+People, balances and Cloud states are read whole-table in stable-ordered pages
+instead of one capped read plus an every-id URL filter, the allowance read asks
+in 500-id chunks, and inbox senders and ledger users are looked up by their own
+ids. A fake PostgREST test lists 2,500 accounts correctly. The backend suite's
+intermittent timeouts under load remain (#289).
+
+---
+
+### 2026-09-19 08:56 — `issue-302-tell-accounts-apart`
+
+People now tells accounts apart: a copyable, searchable id, whether the address
+is verified, and each account's free-allowance state (Guest available, received
+or network-limited; monthly available, received or waiting on verification). The
+state comes from the database's own `get_free_credit_grant`, read in bulk, with
+the ADR-0026 rule shared with the user's summary; a failed read shows
+unavailable. Inbox messages carry the sender's id and a Show in People link.
+
+---
+
+### 2026-09-19 08:52 — `issue-301-guest-disable-warning`
+
+Disabling a selection that includes a Guest now asks first and says what it
+costs: the Guest's device loses its only session, cannot reach the day stored
+there, and re-enabling does not restore it. Accounts with an email disable as
+before, and the People copy no longer claims disabling preserves everything.
+Covered by the hermetic admin e2e spec.
+
+---
+
+### 2026-09-19 08:50 — `issue-300-cloud-switch-audited`
+
+The Cloud switch now asks before it changes anything, names what changes
+(replication and hosted Google Calendar, not AI actions), and records every
+grant or revoke in the admin history through one database call
+(`admin_set_cloud_access`) instead of a server log line. A Guest's switch is
+disabled and the server refuses it; new grants no longer count as founding-price
+seats. Verified on a throwaway Postgres; the migration must precede the deploy.
+
+---
+
+### 2026-09-19 08:46 — `issue-299-set-balance-safely`
+
+Setting an action balance now happens in People and can no longer silently
+overwrite a spend or grant: the admin's edit carries the balance they started
+from, and one locked database call (`admin_set_credit_balance`) either applies
+it — writing the ledger row with the actor and an audit entry with the optional
+note — or refuses with the current value. The Billing Accounts table is gone.
+Verified on a throwaway Postgres; the migration must precede this deploy.
+
+---
+
+### 2026-09-19 08:39 — `issue-298-rename-to-admin`
+
+The Token Manager is now Admin: route `/admin` (old links redirect), nav label,
+page, service and query keys renamed, and admin API routes moved to `/admin/*`
+while the old `/admin/token-manager/*` paths keep answering for installed iOS
+builds. Copy speaks in actions: base/markup/charged-token labels are gone,
+balances read as actions with the 1/5/10 key, the ledger shows signed actions,
+and the unused `/admin/stats` endpoint is removed.
+
+---
+
+### 2026-09-19 08:35 — `issue-304-remove-markup-settings`
+
+Removed the markup Billing Settings (percent, minimum, app tokens per dollar)
+from the admin screen, their API route and the database client: they changed
+nothing a user pays, yet settlement read them on every AI call after the action
+was charged. The historical base/markup ledger columns are still written, from
+fixed constants, as ADR-0016 requires; prices and pricing tests are unchanged.
+
+---
+
+### 2026-09-19 08:32 — `issue-297-verify-model-prices`
+
+Re-checked every priced model against OpenAI's published standard pricing
+(2026-09-19): input and output rates were already correct. Cost now prices
+cached input at OpenAI's cached rate, read from chat-completion usage and from
+the Agents SDK for Talk, so recorded cost matches the bill instead of
+overstating it. A test pins the verified price table and the cost-guards runbook
+records the source and date.
+
+---
+
+### 2026-09-18 20:38 — `issue-296-ceiling-sums-every-row`
+
+The $25 global spending ceiling now sums the day's recorded cost as one database
+aggregate (`sum_ai_cost_usd_since`) instead of adding up fetched rows, which
+stopped at the 1,000-row read limit; both daily guards count from UTC midnight
+regardless of the server's timezone. Verified on a throwaway Postgres (2,500
+rows sum exactly). The migration must be applied before this backend deploys,
+or AI is refused as billing unavailable.
+
+---
+
+### 2026-09-18 20:34 — `issue-295-record-failed-call-cost`
+
+Every OpenAI call now records what it cost, including failed actions that are
+refunded: schema-violating and empty replies, unreadable meal photos (all OCR
+retries), and failed Talk stages carry their reported usage into the ledger, so
+the $25 global ceiling and Admin finally see that spend. A call whose usage was
+never reported records cost as unknown instead of a guessed zero. Tests cover
+each failure path; the full backend suite, typechecks and build pass.
+
+---
+
+### 2026-09-18 20:27 — `issue-294-honest-admin-reads`
+
+Admin reads now fail honestly and independently: a failed inbox read shows an
+error with retry instead of "no messages", a failed usage read no longer blanks
+the inbox and user management, and the pending badge counts pending messages
+under every filter. The overview response is a shared Zod contract parsed on
+both sides, and a new hermetic admin e2e spec (mocked admin session) covers
+these states for the remaining Admin slices (#291).
+
+---
+
+### 2026-09-18 20:20 — `issue-293-guest-deletion`
+
+Deleting a test Guest now reports the success the server already achieved. The
+admin user contracts (list, deletion preview and result, audit entry) moved into
+one shared Zod module read by both server and client, removing the client copy
+that had drifted to require an email; Guest audit targets read "Guest <id>"
+instead of a blank. Second Admin slice (#291); suites, typechecks and build pass.
+
+---
+
+### 2026-09-18 20:16 — `issue-292-open-signup`
+
+Opened account creation as ADR-0012 decided: email signup and first-time Google
+or Apple sign-in no longer check or take a public seat, which production was
+eight signups from exhausting. The waitlist module, its routes and the admin
+Waitlist panel are gone (tables kept), login and the demo always offer Create
+account, and old invitation links still work. First slice of the Admin rework
+(#291); backend suite, both typechecks, unit tests, build and the mocked auth,
+demo and login-visual e2e specs pass.
+
+---
+
+### 2026-09-18 18:57 — `main`
+
+Completed the App Store declaration packet, published the reviewed privacy
+answers, and saved the approved listing, screenshots, review notes, worldwide
+availability, tax category, and manual release method. Added verified inbound
+support forwarding and aligned the public support, Terms, and Privacy surfaces
+with free v1. Physical-device smoke rejected stale TestFlight build 4 because it
+still exposed the retired personal support address; the reproducible replacement
+is now versioned as 1.0.1 (5), with the full test suite and unsigned Release
+app/widget build passing before archive and upload.
+
+---
+
 ### 2026-09-15 20:15 — `main`
 
 Regenerated the landing screenshots, which were still from 30 July — before the
