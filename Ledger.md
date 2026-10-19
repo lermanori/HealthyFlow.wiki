@@ -1,3 +1,27 @@
+### 2026-10-19 08:37 — `main`
+
+The Talk architecture and iOS runbook now describe the current conversation flow and native entry paths. Dated product and UI plans, App Store listing notes, and the review reply are saved alongside the updated landing copy so submission work has a clear record.
+
+---
+
+### 2026-10-19 08:37 — `main`
+
+The social video project now contains three editable Remotion compositions with timed captions, narration assets, and shared styling. React hook usage was corrected before committing; the video lint and TypeScript checks pass, and generated renders and dependencies stay untracked.
+
+---
+
+### 2026-10-19 08:37 — `main`
+
+The Talk Prompt Lab now has a Promptfoo provider, explicit behavioral assertions, and local configuration for repeatable conversation evaluations. Its smoke checks, unit tests, and Promptfoo configuration validation pass; the local API key and evaluation database remain outside version control.
+
+---
+
+### 2026-10-19 08:36 — `main`
+
+Talk now keeps a persistent conversation, offers chat and voice modes, carries calendar context into replies, and presents compact approval cards. AI data sharing consent is enforced across the app and server, while iOS camera, photo selection, sign-in, and hands-free entry have native fixes and device-focused tests. Frontend and backend typechecks, builds, unit suites, and the camera harness pass; the accumulated app work is ready for review.
+
+---
+
 ### 2026-10-19 08:29 — `main`
 
 Today now positions timed Items and calendar entries by their actual start and end
