@@ -1,3 +1,33 @@
+### 2026-12-21 18:32 — `main`
+
+Merge capture history, calendar recovery and Voice account controls for internal TestFlight 1.4.0 (2). Hide the previous account email in the local day and Guest notices. Premium remains disabled.
+
+---
+
+### 2026-12-21 16:09 — `fix/voice-account-session`
+
+Voice Settings shows the active email and signs out through AuthContext, returning to capture after authentication. Narrow Chromium tests passed for account changes, Guest and Demo with mocked APIs. Physical iPhone session and widget checks remain pending.
+
+---
+
+### 2026-12-13 15:49 — `feat/capture-history`
+
+The Premium paywall now says "Free for 1 month, then $7.99 / month" above the button and in the terms, but only when Apple reports this Apple ID still eligible for the free trial; an unknown answer shows the regular price, as RevenueCat advises. Premium itself stays off in 1.4.0 (the build has no RevenueCat key), by Ori's decision to ship the lost-task fix without waiting for Apple's paid agreement. App unit 517 pass, build passes.
+
+---
+
+### 2026-12-13 15:21 — `feat/capture-history`
+
+Bumps the iOS app and widget to 1.4.0 (1) for the lost-task fix and the History screen.
+
+---
+
+### 2026-12-13 15:21 — `feat/capture-history`
+
+Add on the Speak screen now saves every reviewed task even when the iPhone calendar is refused; before, it returned before saving anything, so the tasks were lost. The done screen then says they are saved and links to Settings instead of claiming the calendar, and waiting tasks go in once access is granted. The review list and the dictated text stay on the device until saved or discarded, and a new History screen, one tap from Speak, lists the last 30 days of tasks with their calendar state and can send a missing one again. App unit 513 pass, backend 118 suites pass, build passes; not yet tried on an iPhone.
+
+---
+
 ### 2026-12-12 12:35 — `feat/voice-calendar`
 
 Pins the RevenueCat Swift packages Xcode resolved for 1.3.0 (2), which was archived and uploaded to TestFlight.
